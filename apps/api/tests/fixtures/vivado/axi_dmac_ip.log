@@ -1,0 +1,8 @@
+
+****** Vivado v2025.1 (64-bit)
+  **** SW Build 6140274 on Wed May 21 22:58:25 MDT 2025
+
+source axi_dmac_ip.tcl
+# source ../../scripts/adi_env.tcl
+INFO: [IP_Flow 19-234] Refreshing IP repositories
+INFO: [Common 17-206] Exiting Vivado at Fri May 29 16:20:01 2026...

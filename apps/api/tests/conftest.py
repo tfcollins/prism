@@ -98,7 +98,9 @@ def patch_ingest(monkeypatch, db_session, storage_fixture):
     from prism_api.routers import artifacts as artifacts_module
     from prism_api.routers import runs as runs_module
 
-    def fake_enqueue(run_id: str, junit_bytes: bytes, archive_bytes: bytes | None, storage) -> None:
+    def fake_enqueue(
+        run_id: str, junit_bytes: bytes | None, archive_bytes: bytes | None, storage
+    ) -> None:
         ingest_run(
             IngestInputs(run_id=run_id, junit_xml=junit_bytes, archive=archive_bytes),
             session=db_session,

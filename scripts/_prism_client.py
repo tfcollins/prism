@@ -298,7 +298,7 @@ class PrismClient:
         *,
         project_slug: str,
         run_name: str,
-        junit_xml: bytes,
+        junit_xml: bytes | None,
         archive_zip: bytes | None = None,
         tags: dict[str, str] | None = None,
         ci: dict[str, Any] | None = None,
@@ -338,7 +338,8 @@ class PrismClient:
             metadata["ci"]["job_url"] = job_url
         metadata["hardware"] = hardware
         _add_field("metadata", json.dumps(metadata))
-        _add_file("junit", "junit.xml", "application/xml", junit_xml)
+        if junit_xml is not None:
+            _add_file("junit", "junit.xml", "application/xml", junit_xml)
         if archive_zip is not None:
             _add_file("archive", "archive.zip", "application/zip", archive_zip)
         parts.append(f"--{boundary}--\r\n".encode())

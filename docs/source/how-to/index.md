@@ -13,6 +13,7 @@ ci-integration
 record-measurements
 compare-runs
 genalyzer-markers
+vivado-build-logs
 export-reports
 matrix-dashboard
 upload-raw-http

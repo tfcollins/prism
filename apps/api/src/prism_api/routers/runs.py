@@ -59,32 +59,39 @@ router = APIRouter(prefix="/api/v1/runs", tags=["runs"])
 
 def enqueue_ingest(
     run_id: str,
-    junit_bytes: bytes,
+    junit_bytes: bytes | None,
     archive_bytes: bytes | None,
     storage: ObjectStorage,
 ) -> None:
     """Upload payloads to S3 then dispatch the Celery task with keys (JSON-serializer safe)."""
-    junit_key = storage.put_raw(junit_bytes, filename="junit.xml")
+    junit_key = storage.put_raw(junit_bytes, filename="junit.xml") if junit_bytes else None
     archive_key = storage.put_raw(archive_bytes, filename="archive.zip") if archive_bytes else None
     run_ingest.delay(run_id, junit_key, archive_key)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=RunOut)
 async def upload_run(
-    junit: UploadFile = File(...),
     metadata: str = Form(...),
+    junit: UploadFile | None = File(default=None),
     archive: UploadFile | None = File(default=None),
     current: User = Depends(current_user),
     _csrf: None = Depends(csrf_protect),
     settings: Settings = Depends(get_settings_dep),
     session: Session = Depends(session_dep),
 ) -> RunOut:
+    # A run needs results: a JUnit file, or an archive (e.g. ADI HDL build outputs
+    # that ingest turns into a `vivado_build` suite).
+    if junit is None and archive is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "upload needs a junit file, an archive, or both"
+        )
+
     # 1) Parse metadata JSON
     try:
         meta = CreateRunMetadata.model_validate(json.loads(metadata))
     except (json.JSONDecodeError, ValidationError) as exc:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY, f"invalid metadata: {exc}"
+            status.HTTP_422_UNPROCESSABLE_CONTENT, f"invalid metadata: {exc}"
         ) from exc
 
     # 2) Resolve project
@@ -121,7 +128,7 @@ async def upload_run(
     session.commit()
 
     # 4) Read payloads
-    junit_bytes = await junit.read()
+    junit_bytes = await junit.read() if junit is not None else None
     archive_bytes = await archive.read() if archive is not None else None
 
     # 5) Run ingest (inline seam for tests; in prod dispatches to Celery worker)

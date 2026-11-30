@@ -22,7 +22,7 @@ def ingest_or_mark_error(
     session_factory: sessionmaker[Session],
     storage: ObjectStorage,
     run_id: str,
-    junit_xml_key: str,
+    junit_xml_key: str | None,
     archive_key: str | None,
     kernel_pattern: str,
     hdl_pattern: str,
@@ -35,7 +35,7 @@ def ingest_or_mark_error(
     re-raised so Celery still reports the task as failed.
     """
     try:
-        junit_xml = storage.get_bytes(junit_xml_key)
+        junit_xml = storage.get_bytes(junit_xml_key) if junit_xml_key else None
         archive = storage.get_bytes(archive_key) if archive_key else None
         with session_factory() as session:
             ingest_run(
@@ -59,7 +59,7 @@ def ingest_or_mark_error(
 
 
 @celery_app.task(name="prism.ingest_run")  # type: ignore[untyped-decorator]
-def run_ingest(run_id: str, junit_xml_key: str, archive_key: str | None) -> None:
+def run_ingest(run_id: str, junit_xml_key: str | None, archive_key: str | None) -> None:
     settings = get_settings()
     engine = create_engine(settings.database_url)
     try:

@@ -3,6 +3,7 @@
 from pathlib import PurePosixPath
 
 from prism_api.models import ArtifactKind
+from prism_api.parsers.vivado import sniff_vivado
 
 
 def _has_prefix(data: bytes, prefix: bytes) -> bool:
@@ -25,6 +26,12 @@ def detect_kind(filename: str, head: bytes) -> ArtifactKind:
         return ArtifactKind.IMAGE_PNG
     if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
         return ArtifactKind.WAV_AUDIO
+
+    # Vivado / ADI HDL build outputs are recognised by content: ADI writes its
+    # timing reports as `.log` and its utilization summary as `.csv`.
+    vivado_kind = sniff_vivado(filename, head)
+    if vivado_kind is not None:
+        return vivado_kind
 
     # Extension-based
     suffix = PurePosixPath(filename).suffix.lower()
