@@ -1,0 +1,31 @@
+#-----------------------------------------------------------
+# Vivado v2025.1 (64-bit)
+# SW Build 6140274 on Wed May 21 22:58:25 MDT 2025
+# IP Build 6138677 on Thu May 22 03:10:11 MDT 2025
+# SharedData Build 6139179 on Tue May 20 17:58:58 MDT 2025
+# Start of session at: Fri May 29 16:34:28 2026
+# Process ID         : 2101613
+# Current directory  : /build/hdl/projects/fmcomms2/zed
+# Command line       : vivado -tempDir .Xil -mode batch -source system_project.tcl
+# Log file           : /build/hdl/projects/fmcomms2/zed/vivado.log
+# Journal file       : /build/hdl/projects/fmcomms2/zed/vivado.jou
+# Running On         : buildhost
+# Platform           : Ubuntu
+# Operating System   : Ubuntu 24.04.4 LTS
+# Processor Detail   : Intel(R) Xeon(R) W-2295 CPU @ 3.00GHz
+# CPU Frequency      : 1200.000 MHz
+# CPU Physical cores : 18
+# CPU Logical cores  : 36
+# Host memory        : 66917 MB
+# Swap memory        : 8589 MB
+# Total Virtual      : 75507 MB
+# Available Virtual  : 36673 MB
+#-----------------------------------------------------------
+source system_project.tcl
+# source ../../../scripts/adi_env.tcl
+## set ad_hdl_dir [file normalize [file join [file dirname [info script]] "../"]]
+Synthesis finished with 0 errors, 0 critical warnings and 63 warnings.
+[Fri May 29 16:45:38 2026] synth_1 finished
+INFO: [Project 1-461] DRC finished with 0 Errors
+## close $m_file
+INFO: [Common 17-206] Exiting Vivado at Fri May 29 16:52:13 2026...

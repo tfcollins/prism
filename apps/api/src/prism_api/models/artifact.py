@@ -25,6 +25,9 @@ class ArtifactKind(enum.StrEnum):
     IMAGE_PNG = "image_png"
     LOG_TEXT = "log_text"
     TERMINAL_LOG = "terminal_log"
+    VIVADO_LOG = "vivado_log"
+    VIVADO_TIMING = "vivado_timing"
+    VIVADO_UTILIZATION = "vivado_utilization"
     OTHER_BINARY = "other_binary"
 
 

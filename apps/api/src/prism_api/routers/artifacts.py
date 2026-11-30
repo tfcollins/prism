@@ -82,6 +82,7 @@ _INLINE_CONTENT_TYPES = {
     ".htm": "text/html; charset=utf-8",
     ".txt": "text/plain; charset=utf-8",
     ".log": "text/plain; charset=utf-8",
+    ".rpt": "text/plain; charset=utf-8",
     ".csv": "text/csv",
     ".svg": "image/svg+xml",
     ".png": "image/png",

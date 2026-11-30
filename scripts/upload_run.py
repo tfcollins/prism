@@ -7,6 +7,13 @@ Typical use from CI:
       --project my-service --run-name "$CI_JOB_ID" \\
       --tag branch=$GIT_BRANCH --tag sha=$GIT_SHA --wait
 
+An ADI HDL build (no JUnit) uploads its project directory instead; Prism
+turns the Vivado log, timing reports and utilization CSV into a
+`vivado_build` suite:
+
+    python3 scripts/upload_run.py --hdl-dir hdl/projects/fmcomms2/zed \\
+      --project hdl-builds --run-name "fmcomms2-zed-$CI_JOB_ID"
+
 All `--foo` flags fall back to `PRISM_FOO`-style environment variables,
 so a hardened CI pipeline can skip the command-line switches entirely:
 
@@ -165,17 +172,57 @@ def _with_transcript(archive: bytes | None, transcript: bytes) -> bytes:
     return output.getvalue()
 
 
+# ADI HDL build outputs worth shipping from a project directory: the Vivado
+# session logs, `timing_{synth,impl}.log` and `resource_utilization.csv`. Prism
+# recognises them by content and builds a `vivado_build` suite from them.
+_HDL_SUFFIXES = (".log", ".csv", ".rpt")
+
+
+def _with_hdl_outputs(archive: bytes | None, hdl_dir: Path) -> bytes:
+    """Return ``archive`` (or a new zip) with ``hdl_dir``'s top-level outputs under ``hdl/``."""
+    files = sorted(
+        f for f in hdl_dir.iterdir() if f.is_file() and f.suffix.lower() in _HDL_SUFFIXES
+    )
+    if not files:
+        raise ValueError(f"no *.log/*.csv/*.rpt files in {hdl_dir}")
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as destination:
+        if archive is not None:
+            with zipfile.ZipFile(io.BytesIO(archive)) as source:
+                for item in source.infolist():
+                    destination.writestr(item, source.read(item))
+        for f in files:
+            destination.write(f, f"hdl/{f.name}")
+    return output.getvalue()
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="upload_run.py",
-        description="Upload a pytest JUnit XML to Prism.",
+        description="Upload a pytest JUnit XML and/or ADI HDL build outputs to Prism.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Each --foo flag also accepts a PRISM_FOO environment variable "
             "(e.g. PRISM_URL, PRISM_EMAIL, PRISM_PROJECT, PRISM_RUN_NAME)."
         ),
     )
-    p.add_argument("junit", type=Path, help="Path to the JUnit XML file.")
+    p.add_argument(
+        "junit",
+        type=Path,
+        nargs="?",
+        default=None,
+        help="Path to the JUnit XML file (optional with --archive or --hdl-dir).",
+    )
+    p.add_argument(
+        "--hdl-dir",
+        type=Path,
+        default=_env("PRISM_HDL_DIR"),
+        help=(
+            "ADI HDL project directory (e.g. hdl/projects/fmcomms2/zed). Its top-level "
+            "*.log/*.csv/*.rpt build outputs are added to the archive; Prism parses "
+            "timing, utilization and build errors from them (env: PRISM_HDL_DIR)."
+        ),
+    )
     p.add_argument(
         "--url",
         default=_env("PRISM_URL", "http://localhost:8000"),
@@ -307,8 +354,17 @@ def main(argv: list[str] | None = None) -> int:
         )
         return EXIT_BAD_INPUT
 
-    if not args.junit.exists() or not args.junit.is_file():
+    if args.junit is None and args.archive is None and args.hdl_dir is None:
+        print("error: provide a JUnit file, --archive, or --hdl-dir", file=sys.stderr)
+        return EXIT_BAD_INPUT
+    if args.junit is not None and (not args.junit.exists() or not args.junit.is_file()):
         print(f"error: JUnit file not found: {args.junit}", file=sys.stderr)
+        return EXIT_BAD_INPUT
+    if args.junit is None and args.measurement:
+        print("error: --measurement needs a JUnit file", file=sys.stderr)
+        return EXIT_BAD_INPUT
+    if args.hdl_dir is not None and not Path(args.hdl_dir).is_dir():
+        print(f"error: HDL directory not found: {args.hdl_dir}", file=sys.stderr)
         return EXIT_BAD_INPUT
     if args.archive is not None and (not args.archive.exists() or not args.archive.is_file()):
         print(f"error: archive file not found: {args.archive}", file=sys.stderr)
@@ -319,6 +375,8 @@ def main(argv: list[str] | None = None) -> int:
         archive_bytes = args.archive.read_bytes() if args.archive is not None else None
         if args.pytest_log is not None:
             archive_bytes = _with_transcript(archive_bytes, args.pytest_log.read_bytes())
+        if args.hdl_dir is not None:
+            archive_bytes = _with_hdl_outputs(archive_bytes, Path(args.hdl_dir))
     except (OSError, ValueError, zipfile.BadZipFile) as exc:
         print(f"error: invalid metadata or logs — {exc}", file=sys.stderr)
         return EXIT_BAD_INPUT
@@ -362,8 +420,8 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_NO_PROJECT
 
     # --- Read payloads ---------------------------------------------------- #
-    junit_bytes = args.junit.read_bytes()
-    if args.measurement:
+    junit_bytes = args.junit.read_bytes() if args.junit is not None else None
+    if args.measurement and junit_bytes is not None:
         try:
             junit_bytes = inject_measurements(junit_bytes, args.measurement)
         except ValueError as exc:
@@ -375,8 +433,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.verbose:
         say(
-            f"→ uploading {args.junit.name} ({len(junit_bytes)} bytes) "
-            f"as run {args.run_name!r} in project {args.project!r}"
+            (
+                f"→ uploading {args.junit.name} ({len(junit_bytes or b'')} bytes) "
+                if args.junit is not None
+                else "→ uploading build outputs "
+            )
+            + f"as run {args.run_name!r} in project {args.project!r}"
             + (f" with artifacts ({len(archive_bytes or b'')} bytes)" if archive_bytes else "")
         )
 

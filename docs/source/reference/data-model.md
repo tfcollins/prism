@@ -27,6 +27,12 @@ separate `TestSuite` under the same `TestRun`). The dashboard renders them as a
 list of suite-name badges per run; the run-detail page keeps the expandable
 tree rather than flattening.
 
+A JUnit file is optional when the upload carries an archive. Ingest builds a
+`vivado_build` suite from any ADI HDL / Vivado build outputs it finds in the
+archive (see {doc}`../how-to/vivado-build-logs`). A build-only run has no JUnit
+artifact (`junit_artifact_id` is null). An archive-only upload with no
+recognised build outputs ends in `error`.
+
 ## Tables
 
 | Table | Purpose |
