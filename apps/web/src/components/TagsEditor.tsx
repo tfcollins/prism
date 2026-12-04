@@ -63,7 +63,7 @@ function TagRow({ runId, tag }: { runId: string; tag: RunTag }) {
         </>
       ) : (
         <>
-          <Text fontFamily="mono" fontSize="sm">
+          <Text fontFamily="mono" fontSize="sm" overflowWrap="anywhere" minW={0}>
             {tag.value}
           </Text>
           <Button

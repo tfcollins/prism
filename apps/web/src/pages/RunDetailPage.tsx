@@ -11,6 +11,7 @@ import {
   TerminalLogViewer,
 } from '../components/BootLogViewer';
 import { BootPanel } from '../components/BootPanel';
+import { CommitLink } from '../components/CommitLink';
 import { ContextSection } from '../components/ContextXmlViewer';
 import { CopyButton } from '../components/CopyButton';
 import { FFTPlot } from '../components/FFTPlot';
@@ -18,6 +19,7 @@ import { InlinePlotlyFigure } from '../components/InlinePlotlyFigure';
 import { Logo } from '../components/Logo';
 import { MeasurementsTable } from '../components/MeasurementsTable';
 import { RunContextSummary } from '../components/RunContextSummary';
+import { RunFailures } from '../components/RunFailures';
 import { SpectrogramPlot } from '../components/SpectrogramPlot';
 import { SpectrumAnalysis } from '../components/SpectrumAnalysis';
 import { TagsEditor } from '../components/TagsEditor';
@@ -28,6 +30,7 @@ import { WaveformPlot } from '../components/WaveformPlot';
 import { isCapturedOutput } from '../lib/dmesg';
 import { pickInlineArtifact } from '../lib/inlineKinds';
 import { parseTestId } from '../lib/parseTestId';
+import { useIsMobile } from '../lib/useIsMobile';
 
 export function RunDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -37,6 +40,18 @@ export function RunDetailPage() {
   const runArtifactsQuery = useRunArtifacts(id);
   const caseQuery = useCase(selectedCaseId ?? undefined);
   const [rightOpen, setRightOpen] = useState(true);
+  const mobile = useIsMobile();
+  const casePaneRef = useRef<HTMLDivElement>(null);
+  // Picking a case from the failures card (or from the tree on a phone, where the
+  // case pane is below the fold) scrolls the case into view.
+  const selectCase = (caseId: string, scroll: boolean) => {
+    setSelectedCaseId(caseId);
+    if (scroll) {
+      requestAnimationFrame(() =>
+        casePaneRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }),
+      );
+    }
+  };
 
   // Toast when ingest finishes: detect a pending → terminal transition.
   const prevStatus = useRef<string | null>(null);
@@ -84,11 +99,20 @@ export function RunDetailPage() {
       {runQuery.isError && <Text color="red.400">Failed to load run</Text>}
       {runQuery.data && (
         <Box>
-          <Flex align="center" justify="space-between" mb={3} gap={2}>
-            <Heading size="lg">{runQuery.data.name}</Heading>
+          <Flex align="flex-start" justify="space-between" mb={3} gap={2}>
+            <Box minW={0}>
+              <Heading size="lg" overflowWrap="anywhere">
+                {runQuery.data.name}
+              </Heading>
+              <RunOutcome run={runQuery.data} />
+            </Box>
             <Tooltip content="Show or hide the run details panel (status, tags, calibration, report).">
               <Box
                 as="button"
+                // The panel only sits beside the content on wide screens; on
+                // phones it stacks below, so the toggle would only hide it.
+                display={{ base: 'none', lg: 'block' }}
+                flexShrink={0}
                 onClick={() => setRightOpen((o) => !o)}
                 px={2}
                 py="2px"
@@ -105,6 +129,12 @@ export function RunDetailPage() {
             </Tooltip>
           </Flex>
 
+          <RunFailures
+            failures={runQuery.data.failures ?? []}
+            failCount={runQuery.data.suites.reduce((a, s) => a + s.fail_count + s.error_count, 0)}
+            selectedCaseId={selectedCaseId}
+            onSelect={(caseId) => selectCase(caseId, true)}
+          />
           <RunContextSummary ci={runQuery.data.ci} hardware={runQuery.data.hardware} />
           {runArtifactsQuery.data && runArtifactsQuery.data.length > 0 && (
             <RunFilesSection artifacts={runArtifactsQuery.data} />
@@ -156,17 +186,20 @@ export function RunDetailPage() {
               <TestTree
                 suites={runQuery.data.suites}
                 selectedCaseId={selectedCaseId}
-                onSelectCase={setSelectedCaseId}
+                onSelectCase={(caseId) => selectCase(caseId, mobile)}
                 flatten={runQuery.data.suites.length === 1}
               />
             </Box>
             <Box
+              ref={casePaneRef}
+              scrollMarginTop="12px"
               borderWidth={1}
               borderColor="var(--prism-border)"
               borderRadius="lg"
               p={3}
               bg="var(--prism-bg-surface)"
               boxShadow="var(--prism-shadow-card)"
+              minW={0}
             >
               {!selectedCaseId && (
                 <Flex
@@ -195,6 +228,10 @@ export function RunDetailPage() {
               {caseQuery.data && (
                 <Stack gap={3}>
                   <CaseHeader caseData={caseQuery.data} />
+                  <CaseFailure
+                    message={caseQuery.data.failure_message}
+                    trace={caseQuery.data.failure_trace}
+                  />
                   <RunContextSummary
                     ci={runQuery.data.ci}
                     hardware={runQuery.data.hardware}
@@ -206,17 +243,6 @@ export function RunDetailPage() {
                   />
                   <MeasurementsTable measurements={caseQuery.data.measurements} />
                   <CaseParamsTable name={caseQuery.data.name} />
-                  {caseQuery.data.failure_message && (
-                    <Box
-                      bg="var(--prism-danger-bg)"
-                      p={2}
-                      borderRadius="md"
-                      color="var(--prism-danger-fg)"
-                      fontSize="sm"
-                    >
-                      {caseQuery.data.failure_message}
-                    </Box>
-                  )}
                   {inlineArtifact && (
                     <iframe
                       src={`/api/v1/artifacts/${inlineArtifact.id}/raw`}
@@ -468,6 +494,93 @@ function RunFilesSection({
           ))}
         </Stack>
       </Box>
+    </Box>
+  );
+}
+
+/** Status, counts and commit under the run name: the outcome at a glance. */
+function RunOutcome({ run }: { run: RunDetail }) {
+  const pass = run.suites.reduce((a, s) => a + s.pass_count, 0);
+  const fail = run.suites.reduce((a, s) => a + s.fail_count, 0);
+  const errors = run.suites.reduce((a, s) => a + s.error_count, 0);
+  const skip = run.suites.reduce((a, s) => a + s.skip_count, 0);
+  const palette: Record<string, string> = {
+    pass: 'green',
+    fail: 'red',
+    error: 'red',
+    mixed: 'orange',
+    pending: 'gray',
+  };
+  return (
+    <Flex mt={1} gap={3} align="center" wrap="wrap" fontSize="sm">
+      <Badge colorPalette={palette[run.status] ?? 'gray'} variant="solid">
+        {run.status}
+      </Badge>
+      <Text as="span" color="var(--prism-status-pass-fg)">
+        {pass} pass
+      </Text>
+      {fail > 0 && (
+        <Text as="span" color="var(--prism-status-fail-fg)" fontWeight={600}>
+          {fail} fail
+        </Text>
+      )}
+      {errors > 0 && (
+        <Text as="span" color="var(--prism-status-fail-fg)" fontWeight={600}>
+          {errors} error
+        </Text>
+      )}
+      {skip > 0 && (
+        <Text as="span" color="var(--prism-text-subtle)">
+          {skip} skip
+        </Text>
+      )}
+      {run.commit && (
+        <Flex as="span" gap={1} align="center">
+          <CommitLink sha={run.commit} url={run.commit_url} length={12} />
+          <CopyButton value={run.commit} />
+        </Flex>
+      )}
+    </Flex>
+  );
+}
+
+/** A failed case's message, with the traceback one tap away. */
+function CaseFailure({ message, trace }: { message: string | null; trace: string | null }) {
+  if (!message && !trace) return null;
+  return (
+    <Box
+      bg="var(--prism-danger-bg)"
+      p={2}
+      borderRadius="md"
+      color="var(--prism-danger-fg)"
+      fontSize="sm"
+    >
+      {message && (
+        <Text whiteSpace="pre-wrap" overflowWrap="anywhere">
+          {message}
+        </Text>
+      )}
+      {trace && trace !== message && (
+        <details>
+          <summary style={{ cursor: 'pointer', marginTop: message ? 6 : 0, fontSize: 12 }}>
+            Traceback
+          </summary>
+          <Box
+            as="pre"
+            mt={1}
+            p={2}
+            fontSize="11px"
+            fontFamily="var(--prism-font-mono)"
+            overflowX="auto"
+            maxH="60vh"
+            bg="var(--prism-bg-surface)"
+            color="var(--prism-text)"
+            borderRadius="sm"
+          >
+            {trace}
+          </Box>
+        </details>
+      )}
     </Box>
   );
 }

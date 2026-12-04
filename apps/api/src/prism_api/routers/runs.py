@@ -39,6 +39,7 @@ from prism_api.schemas.case import measurement_margin
 from prism_api.schemas.log import FindingOut, LogReportOut, commit_url
 from prism_api.schemas.run import (
     CreateRunMetadata,
+    FailedCase,
     RunDetail,
     RunListItem,
     RunOut,
@@ -50,6 +51,7 @@ from prism_api.schemas.run import (
 )
 from prism_api.schemas.spec import resolve_spec
 from prism_api.services.boot_summary import build_boot_summary
+from prism_api.services.run_commit import run_commit
 from prism_api.services.run_provenance import recover_provenance
 from prism_api.storage import ObjectStorage, build_storage
 from prism_api.worker.tasks import run_ingest
@@ -161,6 +163,9 @@ def list_runs(
     tag_value: str | None = Query(default=None),
     kernel_commit: str | None = Query(default=None),
     hdl_commit: str | None = Query(default=None),
+    q: str | None = Query(
+        default=None, description="Substring of run name, any tag value, or commit sha"
+    ),
     limit: int = Query(default=50, ge=1, le=500),
     _: User = Depends(current_user),
     session: Session = Depends(session_dep),
@@ -177,6 +182,7 @@ def list_runs(
         tag_value=tag_value,
         kernel_commit=kernel_commit,
         hdl_commit=hdl_commit,
+        q=q.strip() if q and q.strip() else None,
         limit=limit,
     )
     ids = [r.id for r in items]
@@ -188,6 +194,7 @@ def list_runs(
         counts = runs.aggregate_counts_by_run(r.id)
         tags = runs.tags_for(r.id)
         suites = suites_repo.list_by_run(r.id)
+        commit, commit_link = run_commit(r.ci, {t.key: t.value for t in tags})
         result.append(
             RunListItem(
                 id=r.id,
@@ -202,6 +209,8 @@ def list_runs(
                 has_figures=r.id in fig_ids,
                 has_boot_log=r.id in boot_ids,
                 has_terminal_log=r.id in term_ids,
+                commit=commit,
+                commit_url=commit_link,
                 **counts,
             )
         )
@@ -340,6 +349,7 @@ def get_run(
     ci, hardware = recover_provenance(
         run, session=session, storage=build_storage(settings), tags={t.key: t.value for t in tags}
     )
+    commit, commit_link = run_commit(ci, {t.key: t.value for t in tags})
     return RunDetail(
         id=run.id,
         project_id=run.project_id,
@@ -356,7 +366,29 @@ def get_run(
         boot=boot,
         ci=ci,
         hardware=hardware,
+        commit=commit,
+        commit_url=commit_link,
+        failures=_failed_cases(session, run.id),
     )
+
+
+_MAX_FAILURES = 100
+
+
+def _failed_cases(session: Session, run_id: str) -> list[FailedCase]:
+    """Failed/errored cases of a run, in suite order (capped)."""
+    rows = CaseRepo(session).failed_for_run(run_id, limit=_MAX_FAILURES)
+    return [
+        FailedCase(
+            id=case.id,
+            suite_name=suite_name,
+            classname=case.classname,
+            name=case.name,
+            status=case.status.value,
+            failure_message=case.failure_message,
+        )
+        for case, suite_name in rows
+    ]
 
 
 @router.get("/{run_id}/logs", response_model=list[LogReportOut])

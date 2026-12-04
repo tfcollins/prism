@@ -83,12 +83,26 @@ class SuiteSummary(BaseModel):
     duration_ms: int
 
 
+class FailedCase(BaseModel):
+    """A failed/errored case, listed on run detail so a CI link shows why at once."""
+
+    id: str
+    suite_name: str
+    classname: str
+    name: str
+    status: str
+    failure_message: str | None = None
+
+
 class RunDetail(RunOut):
     project_slug: str | None = None
     calibration_run_id: str | None = None
     calibration_run_name: str | None = None
     suites: list[SuiteSummary] = Field(default_factory=list)
     boot: "BootSummary | None" = None
+    commit: str | None = None
+    commit_url: str | None = None
+    failures: list[FailedCase] = Field(default_factory=list)
 
 
 class SetCalibrationRequest(BaseModel):
@@ -112,3 +126,5 @@ class RunListItem(BaseModel):
     has_figures: bool = False
     has_boot_log: bool = False
     has_terminal_log: bool = False
+    commit: str | None = None
+    commit_url: str | None = None
