@@ -7,6 +7,7 @@ from prism_api.models.artifact import Artifact, ArtifactKind
 from prism_api.models.log import LogReport
 from prism_api.models.run import RunStatus, RunTag, TestRun
 from prism_api.models.suite import TestCase, TestSuite
+from prism_api.repos.search import ilike_contains
 
 # Artifact kinds that render as a plottable figure in the UI (waveforms, spectra,
 # spectrograms, images). Excludes wav_audio (audio playback, not a plot) and
@@ -104,9 +105,19 @@ class RunRepo:
         tag_value: str | None = None,
         kernel_commit: str | None = None,
         hdl_commit: str | None = None,
+        q: str | None = None,
         limit: int = 50,
     ) -> list[TestRun]:
         stmt = select(TestRun).where(TestRun.project_id == project_id)
+        if q:
+            # Case-insensitive substring over run name, any tag value (e.g. a
+            # `sha` tag) and the CI commit, so a pasted sha prefix finds its runs.
+            tag_match = select(RunTag.run_id).where(ilike_contains(RunTag.value, q))
+            stmt = stmt.where(
+                ilike_contains(TestRun.name, q)
+                | TestRun.id.in_(tag_match)
+                | ilike_contains(TestRun.ci["sha"].as_string(), q)
+            )
         if status:
             stmt = stmt.where(TestRun.status == RunStatus(status))
         if tag_key is not None and tag_value is not None:

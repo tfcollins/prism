@@ -1,4 +1,4 @@
-import { Box, Button, Flex, Heading, Table, Tabs, Text } from '@chakra-ui/react';
+import { Box, Button, Flex, Heading, Input, Table, Tabs, Text } from '@chakra-ui/react';
 import { useEffect, useState } from 'react';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 
@@ -28,6 +28,7 @@ import { RunsTable } from '../components/RunsTable';
 import { Tooltip } from '../components/Tooltip';
 import { TrendPlot } from '../components/TrendPlot';
 import { formatEng } from '../lib/measurement';
+import { chipTags } from '../lib/runTags';
 
 export function ProjectDashboardPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -85,7 +86,13 @@ export function ProjectDashboardPage() {
         />
       )}
       <Tabs.Root value={tab} onValueChange={(e) => setTab(e.value)}>
-        <Tabs.List mb={3}>
+        {/* Scrolls sideways on phones instead of the triggers overlapping. */}
+        <Tabs.List
+          mb={3}
+          overflowX="auto"
+          flexWrap="nowrap"
+          css={{ '& > button': { flexShrink: 0, whiteSpace: 'nowrap' } }}
+        >
           <Tabs.Trigger value="runs">Runs</Tabs.Trigger>
           <Tabs.Trigger value="tests">Tests</Tabs.Trigger>
           <Tabs.Trigger value="duts">DUTs</Tabs.Trigger>
@@ -111,6 +118,7 @@ export function ProjectDashboardPage() {
               )}
               {runsQuery.data && (
                 <RunsTab
+                  slug={slug ?? ''}
                   runs={runsQuery.data}
                   tagFilters={tagFilters}
                   onTagFilters={setTagFilters}
@@ -369,47 +377,101 @@ function CommitsTab({
   );
 }
 
-function tagPairs(runs: RunListItem[]): string[] {
-  const set = new Set<string>();
-  for (const r of runs) for (const t of r.tags) set.add(`${t.key}=${t.value}`);
-  return [...set].sort();
-}
-
 function RunsTab({
+  slug,
   runs,
   tagFilters,
   onTagFilters,
 }: {
+  slug: string;
   runs: RunListItem[];
   tagFilters: Record<string, string>;
   onTagFilters: (f: Record<string, string>) => void;
 }) {
-  const filtered = runs.filter((r) =>
+  // Search runs server-side (name, any tag value, commit sha) so it reaches past
+  // the most recent runs loaded here. Debounced so typing a sha isn't a request
+  // per keystroke.
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(search.trim()), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+  const searchQuery = useRuns(query ? slug : undefined, undefined, query || undefined);
+  const source = query ? (searchQuery.data ?? []) : runs;
+
+  // Chips come from the recent runs; commit-like and high-cardinality keys
+  // (a new value every run) are left to the search box.
+  const chips = chipTags(runs);
+  const hiddenKeys = chips.hiddenKeys;
+  // An active filter always keeps its chip (e.g. a saved view filtering on a
+  // now-hidden key), so it can be cleared.
+  const pairs = [
+    ...new Set([...chips.pairs, ...Object.entries(tagFilters).map(([k, v]) => `${k}=${v}`)]),
+  ].sort();
+  const filtered = source.filter((r) =>
     Object.entries(tagFilters).every((entry) =>
       r.tags.some((t) => t.key === entry[0] && t.value === entry[1]),
     ),
   );
   const toggle = (pair: string) => {
-    const [k, v] = pair.split('=');
+    const i = pair.indexOf('=');
+    const [k, v] = [pair.slice(0, i), pair.slice(i + 1)];
     const next = { ...tagFilters };
     if (next[k] === v) delete next[k];
     else next[k] = v;
     onTagFilters(next);
   };
   const active = (pair: string) => {
-    const [k, v] = pair.split('=');
-    return tagFilters[k] === v;
+    const i = pair.indexOf('=');
+    return tagFilters[pair.slice(0, i)] === pair.slice(i + 1);
   };
   return (
     <Box>
-      {tagPairs(runs).length > 0 && (
-        <Flex wrap="wrap" gap={2} mb={3}>
+      <Box mb={3} maxW={{ base: '100%', md: '420px' }}>
+        <Input
+          type="search"
+          size="sm"
+          aria-label="Search runs"
+          placeholder="Search runs: commit sha, tag value, or name"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          fontFamily={/^[0-9a-f]{4,}$/i.test(search) ? 'var(--prism-font-mono)' : undefined}
+        />
+        {hiddenKeys.length > 0 && !query && (
+          <Text mt={1} fontSize="xs" color="var(--prism-text-faint)">
+            {hiddenKeys.length === 1
+              ? `Search to filter by ${hiddenKeys[0]}. It changes almost every run, so it is not listed as a tag filter.`
+              : `Search to filter by ${hiddenKeys.join(', ')}. They change almost every run, so they are not listed as tag filters.`}
+          </Text>
+        )}
+        {query && (
+          <Text mt={1} fontSize="xs" color="var(--prism-text-faint)" aria-live="polite">
+            {searchQuery.isLoading
+              ? 'Searching…'
+              : `${filtered.length} run${filtered.length === 1 ? '' : 's'} matching “${query}”`}
+          </Text>
+        )}
+      </Box>
+      {pairs.length > 0 && (
+        <Flex
+          gap={2}
+          mb={3}
+          wrap={{ base: 'nowrap', md: 'wrap' }}
+          overflowX={{ base: 'auto', md: 'visible' }}
+          pb={{ base: 1, md: 0 }}
+        >
           <Tooltip content="Show only runs carrying every selected tag. Click a tag to toggle it.">
-            <Text fontSize="xs" color="var(--prism-text-faint)" alignSelf="center">
+            <Text
+              fontSize="xs"
+              color="var(--prism-text-faint)"
+              alignSelf="center"
+              whiteSpace="nowrap"
+            >
               Filter by tag:
             </Text>
           </Tooltip>
-          {tagPairs(runs).map((pair) => (
+          {pairs.map((pair) => (
             <Tooltip
               key={pair}
               content={active(pair) ? `Remove filter ${pair}` : `Filter to runs tagged ${pair}`}
@@ -417,8 +479,11 @@ function RunsTab({
               <Box
                 as="button"
                 onClick={() => toggle(pair)}
+                aria-pressed={active(pair)}
                 px={2}
-                py="2px"
+                py={{ base: 1, md: '2px' }}
+                flexShrink={0}
+                whiteSpace="nowrap"
                 borderRadius="sm"
                 borderWidth={1}
                 fontSize="xs"

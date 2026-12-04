@@ -74,6 +74,20 @@ class CaseRepo:
             self._session.execute(select(TestCase).where(TestCase.suite_id == suite_id)).scalars()
         )
 
+    def failed_for_run(self, run_id: str, *, limit: int) -> list[tuple[TestCase, str]]:
+        """(case, suite name) for a run's failed/errored cases, sorted per suite."""
+        rows = self._session.execute(
+            select(TestCase, TestSuite.name)
+            .join(TestSuite, TestSuite.id == TestCase.suite_id)
+            .where(
+                TestSuite.run_id == run_id,
+                TestCase.status.in_((CaseStatus.FAIL, CaseStatus.ERROR)),
+            )
+            .order_by(TestSuite.created_at, TestSuite.id, TestCase.classname, TestCase.name)
+            .limit(limit)
+        ).all()
+        return [(case, str(name)) for case, name in rows]
+
 
 class MeasurementRepo:
     def __init__(self, session: Session) -> None:

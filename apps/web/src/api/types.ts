@@ -93,6 +93,9 @@ export interface RunListItem {
   has_figures: boolean;
   has_boot_log: boolean;
   has_terminal_log: boolean;
+  /** Source commit (CI sha, or a `sha`-style tag) and a link to it, if known. */
+  commit?: string | null;
+  commit_url?: string | null;
 }
 
 export interface SuiteSummary {
@@ -194,6 +197,19 @@ export interface RunDetail {
   boot: BootSummary | null;
   ci?: CIContext | null;
   hardware?: HardwareContext | null;
+  commit?: string | null;
+  commit_url?: string | null;
+  /** Failed/errored cases (capped), so a CI link shows what broke at once. */
+  failures?: FailedCase[];
+}
+
+export interface FailedCase {
+  id: string;
+  suite_name: string;
+  classname: string;
+  name: string;
+  status: 'fail' | 'error';
+  failure_message: string | null;
 }
 
 export type CaseStatus = 'pass' | 'fail' | 'error' | 'skip';

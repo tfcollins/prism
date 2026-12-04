@@ -1,7 +1,7 @@
 import { ChakraProvider } from '@chakra-ui/react';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { RunListItem } from '../api/types';
 import { system } from '../theme';
@@ -115,5 +115,64 @@ describe('RunsTable artifact labels', () => {
 
     expect(screen.queryByText('Figures')).toBeNull();
     expect(screen.queryByText('Boot log')).toBeNull();
+  });
+});
+
+describe('RunsTable commit', () => {
+  it('shows a short commit linking to the commit and drops the sha tag', () => {
+    renderTable([
+      makeRun({
+        name: 'ci-1',
+        commit: '9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b',
+        commit_url: 'https://github.com/o/r/commit/9a8b7c6d',
+        tags: [
+          { key: 'sha', value: '9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b' },
+          { key: 'branch', value: 'main' },
+        ],
+      }),
+    ]);
+    const link = screen.getByText('9a8b7c6d').closest('a');
+    expect(link).toHaveAttribute('href', 'https://github.com/o/r/commit/9a8b7c6d');
+    expect(screen.getByText('branch=main')).toBeInTheDocument();
+    expect(screen.queryByText(/^sha=/)).toBeNull();
+  });
+
+  it('does not link a non-http commit url', () => {
+    renderTable([makeRun({ commit: 'abcdef0123456789', commit_url: 'javascript:alert(1)' })]);
+    expect(screen.getByText('abcdef01').closest('a')).toBeNull();
+  });
+});
+
+describe('RunsTable on a phone', () => {
+  const original = window.matchMedia;
+  beforeEach(() => {
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('max-width'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    window.matchMedia = original;
+  });
+
+  it('renders run cards instead of the table', () => {
+    renderTable([
+      makeRun({
+        id: 'x',
+        name: 'hw-test-42',
+        status: 'fail',
+        fail_count: 2,
+        error_count: 1,
+        commit: 'abcdef0123456789',
+      }),
+    ]);
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByRole('list', { name: 'Runs' })).toBeInTheDocument();
+    expect(screen.getByText('hw-test-42').closest('a')).toHaveAttribute('href', '/runs/x');
+    expect(screen.getByText('2 fail')).toBeInTheDocument();
+    expect(screen.getByText('1 error')).toBeInTheDocument();
+    expect(screen.getByText('abcdef01')).toBeInTheDocument();
   });
 });

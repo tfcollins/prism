@@ -53,12 +53,14 @@ export function useProjects() {
   });
 }
 
-export function useRuns(projectSlug: string | undefined, status?: string) {
+export function useRuns(projectSlug: string | undefined, status?: string, q?: string) {
   return useQuery({
-    queryKey: ['runs', projectSlug, status ?? null],
+    queryKey: ['runs', projectSlug, status ?? null, q ?? null],
     queryFn: async () => {
       const params: Record<string, string> = { project: projectSlug! };
       if (status) params.status = status;
+      // Server-side search: run name, any tag value, or commit sha (prefix).
+      if (q) params.q = q;
       return (await api.get<RunListItem[]>('/runs', { params })).data;
     },
     enabled: Boolean(projectSlug),
